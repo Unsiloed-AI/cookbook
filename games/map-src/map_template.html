@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board game map</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root { --bg:#0b0e14; --panel:#11151d; --line:#232a36; --text:#e8ecf2; --dim:#8b95a5; --accent:#ffffff; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; background:var(--bg); color:var(--text);
+    font:14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .app { display:grid; grid-template-columns:360px 1fr; height:100vh; }
+  aside { background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  header { padding:20px 20px 14px; border-bottom:1px solid var(--line); }
+  h1 { font-size:17px; font-weight:650; margin:0 0 4px; letter-spacing:-0.01em; }
+  header p { margin:0; color:var(--dim); font-size:13px; }
+  .search { padding:14px 20px 0; position:relative; }
+  .search input { width:100%; background:#0b0e14; border:1px solid var(--line); color:var(--text); border-radius:8px;
+    padding:9px 12px; font:inherit; outline:none; }
+  .search input:focus { border-color:#4a5568; }
+  #results { position:absolute; left:20px; right:20px; top:54px; background:#161b25; border:1px solid var(--line);
+    border-radius:8px; overflow:hidden; z-index:5; display:none; }
+  #results button { display:flex; justify-content:space-between; gap:8px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; padding:12px 20px 14px; border-bottom:1px solid var(--line); }
+  .chip { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); background:none; color:var(--text);
+    border-radius:999px; padding:4px 10px 4px 8px; font:inherit; font-size:12px; cursor:pointer; }
+  .chip i { width:8px; height:8px; border-radius:50%; display:block; }
+  .chip.off { color:var(--dim); opacity:.55; }
+  .scroll { overflow:auto; min-height:0; flex:1; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); font-weight:600; margin:16px 20px 6px; }
+  .row { all:unset; box-sizing:border-box; display:grid; grid-template-columns:1fr 46px; align-items:center; gap:10px;
+    width:100%; padding:7px 20px; cursor:pointer; }
+  .row:hover, .row.sel { background:#1a202b; }
+  .row .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .bar { grid-column:1 / 2; height:3px; background:#232a36; border-radius:2px; margin-top:4px; }
+  .row .bar b { display:block; height:100%; background:var(--accent); border-radius:2px; }
+  .num { font:12px ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--dim); text-align:right; }
+  #detail { border-top:1px solid var(--line); padding:16px 20px 20px; max-height:62vh; overflow:auto; }
+  #detail h3 { margin:0 0 2px; font-size:16px; }
+  #detail .meta { color:var(--dim); font-size:12px; margin-bottom:10px; }
+  #detail .stat { display:flex; gap:18px; margin:10px 0 12px; }
+  #detail .stat div b { display:block; font:600 18px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #detail .stat div span { color:var(--dim); font-size:11px; }
+  #detail p { margin:0 0 10px; color:#c9d1dc; }
+  #detail .nn { all:unset; display:flex; justify-content:space-between; width:100%; padding:4px 0; cursor:pointer; color:#c9d1dc; }
+  #detail .nn:hover { color:#fff; }
+  main { position:relative; min-width:0; }
+  #plot { position:absolute; inset:0; }
+  .tools { position:absolute; right:16px; top:16px; display:flex; gap:8px; z-index:3; }
+  .tools button { background:#161b25cc; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:7px 12px;
+    font:inherit; font-size:12px; cursor:pointer; backdrop-filter:blur(6px); }
+  .tools button:hover { border-color:#4a5568; }
+  .hint { position:absolute; left:16px; bottom:14px; color:var(--dim); font-size:12px; z-index:3; pointer-events:none; }
+  @media (max-width:820px) { .app { grid-template-columns:1fr; grid-template-rows:55vh 1fr; } aside { order:2; border-right:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <header>
+      <h1 id="title"></h1>
+      <p>Each dot is a game, placed by its rules. Diamonds are games Claude invented. Click any dot for its summary, rules and nearest games.</p>
+    </header>
+    <div class="search">
+      <input id="q" type="search" placeholder="Find a game" autocomplete="off">
+      <div id="results"></div>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="scroll">
+      <h2>Invented games, by distance to nearest known game</h2>
+      <div id="list"></div>
+    </div>
+    <div id="detail" hidden></div>
+  </aside>
+  <main>
+    <div id="plot"></div>
+    <div class="tools">
+      <button id="spin">Pause spin</button>
+      <button id="reset">Reset view</button>
+    </div>
+    <div class="hint">Drag to rotate · scroll to zoom · click a dot</div>
+  </main>
+</div>
+<script>
+const D = __DATA__;
+const gd = document.getElementById('plot');
+const FAM = D.families, G = D.games, INV = D.invented;
+const famIdx = FAM.map(f => G.map((g, i) => g.f === f.key ? i : -1).filter(i => i >= 0));
+const T_PATH = FAM.length, T_INV = FAM.length + 1, T_NN = FAM.length + 2, T_SEL = FAM.length + 3;
+const LABELS = 6;
+document.getElementById('title').textContent = G.length + ' two-player board games';
+
+const traces = FAM.map((f, k) => ({
+  type:'scatter3d', mode:'markers', name:f.label,
+  x:famIdx[k].map(i => G[i].p[0]), y:famIdx[k].map(i => G[i].p[1]), z:famIdx[k].map(i => G[i].p[2]),
+  text:famIdx[k].map(i => G[i].n), hovertemplate:'%{text}<extra>' + f.label + '</extra>',
+  marker:{ size:3.2, color:f.color, opacity:0.78, line:{ width:0 } }
+}));
+traces.push({ type:'scatter3d', mode:'lines+markers', x:[], y:[], z:[], hoverinfo:'skip',
+  line:{ color:'rgba(255,255,255,0.45)', width:3, dash:'dot' }, marker:{ size:[4, 0], color:'rgba(255,255,255,0.6)', symbol:'diamond-open' } });
+traces.push({ type:'scatter3d', mode:'markers+text', x:INV.map(c => c.p[0]), y:INV.map(c => c.p[1]), z:INV.map(c => c.p[2]),
+  text:INV.map((c, i) => i < LABELS ? c.name : ''), customdata:INV.map(c => c.name), textposition:'top center', textfont:{ size:11, color:'#ffffff' },
+  hovertemplate:'<b>%{customdata}</b><extra>Invented</extra>', marker:{ size:6, color:'#ffffff', symbol:'diamond', line:{ width:0 } } });
+traces.push({ type:'scatter3d', mode:'lines', x:[], y:[], z:[], hoverinfo:'skip', line:{ color:'rgba(255,255,255,0.8)', width:2 } });
+traces.push({ type:'scatter3d', mode:'markers+text', x:[], y:[], z:[], text:[], textposition:'top center', textfont:{ size:13, color:'#ffffff' }, hoverinfo:'skip',
+  marker:{ size:13, color:'rgba(255,255,255,0)', symbol:'circle', line:{ color:'#ffffff', width:3 } } });
+
+const ax = { visible:false, range:[-1.08, 1.08], showspikes:false };
+const eye0 = { x:1.0, y:-1.0, z:0.55 };
+Plotly.newPlot(gd, traces, {
+  paper_bgcolor:'#0b0e14', margin:{ l:0, r:0, t:0, b:0 }, showlegend:false, uirevision:'keep',
+  hoverlabel:{ bgcolor:'#161b25', bordercolor:'#232a36', font:{ color:'#e8ecf2', size:13 } },
+  scene:{ bgcolor:'#0b0e14', xaxis:ax, yaxis:ax, zaxis:ax, aspectmode:'cube', dragmode:'turntable',
+    camera:{ eye:eye0, center:{ x:0, y:0, z:0 }, up:{ x:0, y:0, z:1 } } }
+}, { displayModeBar:false, scrollZoom:true, responsive:true }).then(start);
+
+let spinning = true, flying = false, held = false, quietUntil = 0;
+// read the live camera, so a drag or zoom the user just made is kept
+const getEye = () => { const sc = gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene; return { ...(sc && sc.getCamera ? sc.getCamera().eye : gd.layout.scene.camera.eye) }; };
+const setEye = e => Plotly.relayout(gd, { 'scene.camera.eye':e });
+
+function fly(target, ms) {
+  const from = getEye(), t0 = performance.now();
+  flying = true;
+  (function step(now) {
+    const t = Math.min(1, (now - t0) / ms), k = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    setEye({ x:from.x + (target.x - from.x) * k, y:from.y + (target.y - from.y) * k, z:from.z + (target.z - from.z) * k });
+    if (t < 1) requestAnimationFrame(step); else flying = false;
+  })(t0);
+}
+function faceTo(p) {
+  let [x, y, z] = p; const n = Math.hypot(x, y, z) || 1;
+  x /= n; y /= n; z = Math.max(-0.8, Math.min(0.8, z / n));
+  const m = Math.hypot(x, y) || 1, s = Math.sqrt(1 - z * z);
+  const r = 1.4;
+  fly({ x:x / m * s * r, y:y / m * s * r, z:z * r }, 750);
+}
+
+function select(kind, i, move) {
+  const item = kind === 'inv' ? INV[i] : G[i];
+  const xs = [], ys = [], zs = [];
+  item.nn.forEach(([j]) => { xs.push(item.p[0], G[j].p[0], null); ys.push(item.p[1], G[j].p[1], null); zs.push(item.p[2], G[j].p[2], null); });
+  const sp = kind === 'inv' ? item.sp : null;
+  Plotly.restyle(gd, {
+    x:[sp ? [sp[0], item.p[0]] : [], xs, [item.p[0]]], y:[sp ? [sp[1], item.p[1]] : [], ys, [item.p[1]]],
+    z:[sp ? [sp[2], item.p[2]] : [], zs, [item.p[2]]], text:[[], [], [kind === 'inv' ? (i < LABELS ? '' : item.name) : item.n]]
+  }, [T_PATH, T_NN, T_SEL]);
+  document.querySelectorAll('#list .row').forEach((r, k) => r.classList.toggle('sel', kind === 'inv' && k === i));
+  const d = document.getElementById('detail'); d.hidden = false;
+  const nn = item.nn.map(([j, dist]) => `<button class="nn" data-g="${j}"><span>${esc(G[j].n)}</span><span class="num">${dist.toFixed(3)}</span></button>`).join('');
+  if (kind === 'inv') {
+    d.innerHTML = `<h3>${esc(item.name)}</h3><div class="meta">Invented · started as ${esc(item.seed)}</div>
+      <div class="stat"><div><b>${item.dist.toFixed(3)}</b><span>to nearest known game</span></div><div><b>${Math.round(item.pct)}%</b><span>of known games are less isolated</span></div></div>
+      <h2 style="margin:12px 0 4px">Rules</h2><p>${esc(item.rules)}</p><h2 style="margin:12px 0 4px">Nearest known games</h2>${nn}`;
+  } else {
+    const fam = FAM.find(f => f.key === item.f);
+    d.innerHTML = `<h3>${esc(item.n)}</h3><div class="meta">${fam.label} · ${esc(item.c)}${item.y ? ' · ' + esc(item.y) : ''}</div>
+      <div class="stat"><div><b>${item.nn[0][1].toFixed(3)}</b><span>to nearest known game</span></div></div>
+      ${item.d ? `<p>${esc(item.d)}</p>` : ''}
+      <h2 style="margin:12px 0 4px">Rules</h2><p>${esc(item.r)}</p>
+      <h2 style="margin:12px 0 4px">Nearest games</h2>${nn}
+      <div class="meta" style="margin-top:12px">Description and rules: Ludii, CC BY-NC-ND 4.0</div>`;
+  }
+  d.scrollTop = 0;
+  d.querySelectorAll('.nn').forEach(b => b.onclick = () => select('g', +b.dataset.g, true));
+  if (move) faceTo(item.p);
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+function start() {
+  const max = Math.max(...INV.map(c => c.dist));
+  document.getElementById('list').innerHTML = INV.map((c, i) =>
+    `<button class="row" data-i="${i}"><span><span class="nm">${esc(c.name)}</span><div class="bar"><b style="width:${(c.dist / max * 100).toFixed(0)}%"></b></div></span><span class="num">${c.dist.toFixed(3)}</span></button>`).join('');
+  document.querySelectorAll('#list .row').forEach(r => r.onclick = () => select('inv', +r.dataset.i, true));
+
+  document.getElementById('chips').innerHTML = FAM.map((f, k) => `<button class="chip" data-k="${k}"><i style="background:${f.color}"></i>${f.label} <span class="num">${famIdx[k].length}</span></button>`).join('');
+  document.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+    const off = c.classList.toggle('off'); Plotly.restyle(gd, { visible:!off }, [+c.dataset.k]);
+  });
+
+  // Plotly's own 3D click event is unreliable, so track the hovered dot and select it
+  // on a press-and-release that did not drag. The update runs after the event finishes.
+  let hovered = null, down = null;
+  gd.on('plotly_hover', ev => {
+    const pt = ev.points && ev.points[0]; if (!pt) return;
+    if (pt.curveNumber < FAM.length) hovered = ['g', famIdx[pt.curveNumber][pt.pointNumber]];
+    else if (pt.curveNumber === T_INV) hovered = ['inv', pt.pointNumber];
+    else hovered = null;
+    gd.style.cursor = hovered ? 'pointer' : '';
+  });
+  gd.on('plotly_unhover', () => { hovered = null; gd.style.cursor = ''; });
+  gd.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; held = true; }, { passive:true, capture:true });
+  gd.addEventListener('pointerup', e => {
+    const still = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5; down = null; held = false;
+    if (still && hovered) { const [k, i] = hovered; setTimeout(() => select(k, i, false), 0); }
+  }, { passive:true, capture:true });
+  gd.addEventListener('wheel', () => { quietUntil = performance.now() + 450; }, { passive:true });
+
+  document.getElementById('spin').onclick = () => {
+    spinning = !spinning; document.getElementById('spin').textContent = spinning ? 'Pause spin' : 'Spin';
+  };
+  document.getElementById('reset').onclick = () => fly(eye0, 700);
+
+  const q = document.getElementById('q'), res = document.getElementById('results');
+  q.oninput = () => {
+    const s = q.value.trim().toLowerCase();
+    if (!s) { res.style.display = 'none'; return; }
+    const hits = [];
+    INV.forEach((c, i) => { if (c.name.toLowerCase().includes(s)) hits.push(['inv', i, c.name, 'invented']); });
+    const m = [];
+    G.forEach((g, i) => { const n = g.n.toLowerCase(), at = n.indexOf(s); if (at >= 0) m.push([n === s ? -1 : at, n.length, i]); });
+    m.sort((x, y) => x[0] - y[0] || x[1] - y[1]).slice(0, 8).forEach(([, , i]) => hits.push(['g', i, G[i].n, FAM.find(f => f.key === G[i].f).label]));
+    res.innerHTML = hits.slice(0, 8).map(h => `<button class="row" data-k="${h[0]}" data-i="${h[1]}"><span class="nm">${esc(h[2])}</span><span class="num" style="width:auto">${h[3]}</span></button>`).join('') || '<div style="padding:8px 12px;color:#8b95a5">No match</div>';
+    res.style.display = 'block';
+    res.querySelectorAll('.row').forEach(b => b.onclick = () => { select(b.dataset.k, +b.dataset.i, true); res.style.display = 'none'; q.value = ''; });
+  };
+  q.onkeydown = e => { if (e.key === 'Enter') { const b = res.querySelector('.row'); if (b) b.click(); } if (e.key === 'Escape') { res.style.display = 'none'; q.blur(); } };
+
+  let last = performance.now();
+  (function tick(now) {
+    const dt = now - last; last = now;
+    if (spinning && !flying && !held && now > quietUntil && !document.hidden) {
+      const e = getEye(), a = dt * 0.00012, c = Math.cos(a), s = Math.sin(a);
+      setEye({ x:e.x * c - e.y * s, y:e.x * s + e.y * c, z:e.z });
+    }
+    requestAnimationFrame(tick);
+  })(last);
+}
+</script>
+</body>
+</html>
