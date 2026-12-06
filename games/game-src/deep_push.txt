@@ -1,0 +1,1 @@
+4 inner sweep=push lose@2              depth-3 both (300): P1  54% P2  46% draw   0% len  35 br 9.3 | depth-4 vs depth-2: 100%  (44s)

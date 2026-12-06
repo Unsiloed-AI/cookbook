@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lever</title>
+<style>
+  :root { --bg:#0f1317; --card:#171c22; --line:#262d36; --text:#eef1f5; --dim:#8a94a3;
+          --p0:#ffb020; --p0d:#9a6406; --p1:#5cc8ff; --p1d:#12648f; --board:#1c232b; --hole:#0c1014; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; min-height:100%; background:var(--bg); color:var(--text);
+    font:15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .wrap { max-width:1120px; margin:0 auto; padding:22px 16px 40px; }
+  .top { display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+  h1 { margin:0; font-size:30px; font-weight:800; letter-spacing:-0.03em; }
+  h1 span { color:var(--dim); font-size:14px; font-weight:500; letter-spacing:0; margin-left:10px; }
+  .btns { display:flex; gap:8px; }
+  button.b { background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:9px; padding:8px 14px; font:inherit; font-size:13px; cursor:pointer; }
+  button.b:hover:not(:disabled) { border-color:#4b5665; }
+  button.b:disabled { opacity:.4; cursor:default; }
+  .table { display:grid; grid-template-columns:190px minmax(0, 1fr) 190px; gap:18px; align-items:center; }
+  .player { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; transition:border-color .2s, box-shadow .2s, opacity .2s; opacity:.6; }
+  .player.on { opacity:1; border-color:var(--c); box-shadow:0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
+  .player .nm { display:flex; align-items:center; gap:8px; font-weight:700; font-size:17px; }
+  .player .nm i { width:12px; height:12px; border-radius:4px; background:var(--c); display:block; }
+  .player .side { color:var(--dim); font-size:12px; margin-top:2px; }
+  .left { display:flex; gap:6px; margin-top:14px; }
+  .left b { width:36px; height:20px; border-radius:6px; background:var(--c); display:block; transition:opacity .3s, transform .3s; }
+  .left b.gone { opacity:.14; transform:scale(.85); }
+  .turn { margin-top:12px; font-size:12px; color:var(--c); font-weight:600; min-height:18px; }
+  .stage { position:relative; }
+  svg { width:100%; height:auto; display:block; max-height:calc(100vh - 190px); touch-action:manipulation; }
+  .cell { fill:transparent; cursor:default; }
+  .cell.can { cursor:pointer; }
+  #status { text-align:center; color:var(--dim); margin-top:10px; min-height:24px; font-size:14px; }
+  #status b { color:var(--text); }
+  .banner { position:absolute; inset:0; display:none; align-items:center; justify-content:center; background:#0f1317cc; border-radius:16px; backdrop-filter:blur(3px); }
+  .banner.show { display:flex; }
+  .banner div { text-align:center; }
+  .banner h2 { margin:0 0 4px; font-size:34px; letter-spacing:-0.02em; }
+  .banner p { margin:0 0 16px; color:var(--dim); }
+  .rules { margin-top:22px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:6px 20px 16px; }
+  .rules summary { cursor:pointer; font-weight:700; padding:10px 0; }
+  .rules ol { margin:4px 0 0; padding-left:20px; color:#cbd3dd; }
+  .rules li { margin:6px 0; }
+  .foot { margin-top:14px; color:var(--dim); font-size:12px; }
+  @media (max-width:860px) {
+    .table { grid-template-columns:1fr 1fr; }
+    .stage { grid-column:1 / -1; order:-1; }
+    svg { max-height:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Lever <span>a two-player game for one screen</span></h1>
+    <div class="btns">
+      <button class="b" id="undo">Undo</button>
+      <button class="b" id="new">New game</button>
+    </div>
+  </div>
+
+  <div class="table">
+    <div class="player" id="p0" style="--c:var(--p0)">
+      <div class="nm"><i></i>Amber</div><div class="side">Starts at the bottom · moves first</div>
+      <div class="left"><b></b><b></b><b></b></div><div class="turn"></div>
+    </div>
+    <div class="stage">
+      <svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="banner" id="banner"><div><h2 id="bh"></h2><p id="bp"></p><button class="b" id="again">Play again</button></div></div>
+      <div id="status"></div>
+    </div>
+    <div class="player" id="p1" style="--c:var(--p1)">
+      <div class="nm"><i></i>Blue</div><div class="side">Starts at the top</div>
+      <div class="left"><b></b><b></b><b></b></div><div class="turn"></div>
+    </div>
+  </div>
+
+  <details class="rules" open>
+    <summary>How to play</summary>
+    <ol>
+      <li>Each player has three dominoes on a 6×6 board. Amber moves first.</li>
+      <li>On your turn, pin one end of one of your dominoes and swing the other end to a different square next to the pin: a quarter turn or a half turn.</li>
+      <li>Swing into an enemy domino and it is shoved one square, directly away from your pin. A domino cannot be shoved into another domino.</li>
+      <li>Shove any part of a domino off the board and it is out of the game.</li>
+      <li>You cannot swing onto your own dominoes, and you cannot make a move that recreates an earlier position.</li>
+      <li>You win when your opponent has one domino left, or has no legal move.</li>
+    </ol>
+    <div class="foot">Click one end of a domino to pin it, then click where the other end should land.</div>
+  </details>
+</div>
+
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+// The game as invented. A tuned four-domino variant is { K: 4, layout: 'ends', loseAt: 2, sweep: 'block' }.
+const RULES = { N: 6, K: 3, layout: 'mixed', loseAt: 1, noRepeat: true, sweep: 'none' };
+const G = Engines.makeLever(RULES);
+const FREE = Engines.makeLever({ ...RULES, noRepeat: false, sweep: 'none' });   // used to show swings that are blocked
+const N = G.N, S = 84, M = 70, PAD = 7, NS = 'http://www.w3.org/2000/svg';
+const COL = [['var(--p0)', 'var(--p0d)'], ['var(--p1)', 'var(--p1d)']], NAME = ['Amber', 'Blue'];
+const svg = document.getElementById('board');
+svg.setAttribute('viewBox', `${-M} ${-M} ${N * S + 2 * M} ${N * S + 2 * M}`);
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const rc = c => [Math.floor(c / N), c % N];
+const xy = c => { const [r, col] = rc(c); return [col * S, (N - 1 - r) * S]; };
+const ctr = c => { const [x, y] = xy(c); return [x + S / 2, y + S / 2]; };
+
+// static board: a pegboard, one hole per square
+const gBoard = el('g', {}, svg);
+el('rect', { x: -10, y: -10, width: N * S + 20, height: N * S + 20, rx: 22, fill: 'var(--board)', stroke: '#2c3541', 'stroke-width': 2 }, gBoard);
+for (let c = 0; c < N * N; c++) {
+  const [x, y] = xy(c), [cx, cy] = ctr(c);
+  el('rect', { x: x + 3, y: y + 3, width: S - 6, height: S - 6, rx: 12, fill: '#202831' }, gBoard);
+  el('circle', { cx, cy, r: 5, fill: 'var(--hole)' }, gBoard);
+}
+const gGhost = el('g', {}, svg), gDom = el('g', {}, svg), gUI = el('g', { 'pointer-events': 'none' }, svg), gHit = el('g', {}, svg);
+const hits = [];
+for (let c = 0; c < N * N; c++) {
+  const [x, y] = xy(c);
+  const h = el('rect', { x, y, width: S, height: S, class: 'cell' }, gHit);
+  h.addEventListener('click', () => onCell(c));
+  h.addEventListener('mouseenter', () => onHover(c));
+  h.addEventListener('mouseleave', () => onHover(-1));
+  hits.push(h);
+}
+
+let state, past, sel, busy, over;
+
+function dominoBox(d) {
+  const [x0, y0] = xy(d[0]), [x1, y1] = xy(d[1]);
+  return { x: Math.min(x0, x1) + PAD, y: Math.min(y0, y1) + PAD, width: Math.abs(x1 - x0) + S - 2 * PAD, height: Math.abs(y1 - y0) + S - 2 * PAD };
+}
+function drawDomino(d, p, parent, ghost) {
+  const g = el('g', {}, parent), b = dominoBox(d);
+  if (ghost) { el('rect', { ...b, rx: 20, fill: 'none', stroke: COL[p][0], 'stroke-width': 3, 'stroke-dasharray': '7 7', opacity: .8 }, g); return g; }
+  el('rect', { ...b, y: b.y + 5, rx: 20, fill: COL[p][1] }, g);
+  el('rect', { ...b, rx: 20, fill: COL[p][0] }, g);
+  d.forEach(c => { const [cx, cy] = ctr(c); el('circle', { cx, cy, r: 9, fill: '#0f1317', opacity: .28 }, g); });
+  return g;
+}
+
+function render() {
+  gDom.replaceChildren(); gUI.replaceChildren(); gGhost.replaceChildren();
+  const els = state.dom.map((d, i) => (d ? drawDomino(d, G.owner(i), gDom) : null));
+  const legal = !over && !busy ? G.moves(state) : [];
+  hits.forEach(h => h.classList.remove('can'));
+  state.dom.forEach((d, i) => { if (d && G.owner(i) === state.turn && !over) d.forEach(c => hits[c].classList.add('can')); });
+  if (sel) {
+    const d = state.dom[sel.i], [px, py] = ctr(sel.pivot);
+    el('rect', { ...dominoBox(d), rx: 20, fill: 'none', stroke: '#fff', 'stroke-width': 3 }, gUI);
+    el('circle', { cx: px, cy: py, r: 13, fill: '#0f1317' }, gUI);
+    el('circle', { cx: px, cy: py, r: 5, fill: '#fff' }, gUI);
+    const ok = legal.filter(m => m.i === sel.i && m.pivot === sel.pivot);
+    const mine = m => m.i === sel.i && m.pivot === sel.pivot;
+    const clear = G.rawMoves(state).filter(mine);
+    const blocked = FREE.rawMoves(state).filter(mine).filter(m => !ok.some(o => o.dest === m.dest))
+      .map(m => ({ dest: m.dest, why: clear.some(c => c.dest === m.dest) ? 'Not allowed: that would recreate an earlier position.' : 'Blocked: dominoes are in the way on both sides of that swing.' }));
+    ok.forEach(m => {
+      const [cx, cy] = ctr(m.dest); hits[m.dest].classList.add('can');
+      const off = m.shoves.some(h => h.off);
+      if (!m.shoves.length) { el('circle', { cx, cy, r: 16, fill: COL[state.turn][0], opacity: .9 }, gUI); return; }
+      el('circle', { cx, cy, r: 20, fill: off ? '#ff5d5d' : '#fff', stroke: '#0f1317', 'stroke-width': 3 }, gUI);
+      const [pr, pc] = rc(m.pivot), [dr, dc] = rc(m.dest), ux = dc - pc, uy = -(dr - pr);
+      el('path', { d: `M ${cx - ux * 8 - uy * 7} ${cy - uy * 8 + ux * 7} L ${cx + ux * 9} ${cy + uy * 9} L ${cx - ux * 8 + uy * 7} ${cy - uy * 8 - ux * 7}`, fill: 'none', stroke: '#0f1317', 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, gUI);
+    });
+    blocked.forEach(m => {
+      const [cx, cy] = ctr(m.dest);
+      el('path', { d: `M ${cx - 9} ${cy - 9} L ${cx + 9} ${cy + 9} M ${cx + 9} ${cy - 9} L ${cx - 9} ${cy + 9}`, stroke: '#6b7686', 'stroke-width': 4, 'stroke-linecap': 'round' }, gUI);
+    });
+    sel.ok = ok; sel.blocked = blocked;
+  }
+  [0, 1].forEach(p => {
+    const card = document.getElementById('p' + p), n = G.count(state, p);
+    card.classList.toggle('on', !over && state.turn === p);
+    card.querySelectorAll('.left b').forEach((b, k) => b.classList.toggle('gone', k >= n));
+    card.querySelector('.turn').textContent = !over && state.turn === p ? 'Your turn' : '';
+  });
+  document.getElementById('undo').disabled = !past.length || busy;
+  const st = document.getElementById('status');
+  if (over) st.textContent = '';
+  else if (!sel) st.innerHTML = `<b>${NAME[state.turn]}</b>: click one end of a domino to pin it`;
+  else st.innerHTML = sel.ok.length ? `<b>${NAME[state.turn]}</b>: now pick where the other end lands` : `That end has nowhere to swing. Try the other end.`;
+  return els;
+}
+
+function onHover(c) {
+  gGhost.replaceChildren();
+  if (!sel || busy || c < 0) return;
+  const m = sel.ok && sel.ok.find(m => m.dest === c);
+  if (m) drawDomino([m.pivot, m.dest], state.turn, gGhost, true);
+  const b = sel.blocked && sel.blocked.find(m => m.dest === c);
+  if (b) document.getElementById('status').textContent = b.why;
+}
+
+function onCell(c) {
+  if (busy || over) return;
+  if (sel) {
+    const m = sel.ok.find(m => m.dest === c);
+    if (m) return move(m);
+    if (c === sel.pivot) { sel = null; return render(); }
+  }
+  const i = state.dom.findIndex((d, k) => d && G.owner(k) === state.turn && d.includes(c));
+  sel = i >= 0 ? { i, pivot: c } : null;
+  render();
+}
+
+function tween(ms, fn) {
+  return new Promise(done => {
+    const t0 = performance.now();
+    (function step(now) {
+      const t = Math.min(1, (now - t0) / ms);
+      fn(t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+      if (t < 1) requestAnimationFrame(step); else done();
+    })(t0);
+  });
+}
+
+async function move(m) {
+  busy = true;
+  sel = null;
+  const els = render();
+  gDom.appendChild(els[m.i]);
+  const [px, py] = ctr(m.pivot), [tx, ty] = ctr(m.dest);
+  const wx = tx - px, wy = ty - py;
+  const angle = m.turn * 45, swing = 180 + Math.abs(angle) * 1.4;   // ms; the long way round takes longer
+  const jobs = [tween(swing, t => els[m.i].setAttribute('transform', `rotate(${angle * t} ${px} ${py})`))];
+  m.shoves.forEach(h => {
+    const ux = wx / S, uy = wy / S, far = h.off ? 1.7 : 1;
+    jobs.push(new Promise(r => setTimeout(r, swing * 0.55)).then(() => tween(h.off ? 420 : 220, t => {
+      els[h.j].setAttribute('transform', `translate(${ux * S * far * t} ${uy * S * far * t})`);
+      if (h.off) els[h.j].setAttribute('opacity', 1 - t);
+    })));
+  });
+  await Promise.all(jobs);
+  past.push(state);
+  state = G.play(state, m);
+  busy = false;
+  const w = G.winner(state);
+  if (w !== null) {
+    over = true;
+    const loser = 1 - w, left = G.count(state, loser);
+    document.getElementById('bh').textContent = NAME[w] + ' wins';
+    document.getElementById('bh').style.color = COL[w][0];
+    document.getElementById('bp').textContent = left <= RULES.loseAt ? `${NAME[loser]} has one domino left.` : `${NAME[loser]} has no legal move.`;
+    setTimeout(() => document.getElementById('banner').classList.add('show'), 350);
+  }
+  render();
+}
+
+function reset() {
+  state = G.init(); past = []; sel = null; busy = false; over = false;
+  document.getElementById('banner').classList.remove('show');
+  render();
+}
+document.getElementById('new').onclick = reset;
+document.getElementById('again').onclick = reset;
+document.getElementById('undo').onclick = () => {
+  if (!past.length || busy) return;
+  state = past.pop(); sel = null; over = false;
+  document.getElementById('banner').classList.remove('show');
+  render();
+};
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { sel = null; render(); } });
+reset();
+</script>
+</body>
+</html>
